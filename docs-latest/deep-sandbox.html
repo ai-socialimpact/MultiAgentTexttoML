@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Deep dive: the agent sandbox | ImpactLens docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site"><div class="in"><a class="brand" href="index.html">ImpactLens docs</a><nav><a href="index.html">Home</a><a href="architecture.html">Architecture</a><a href="ui-workflows.html">Screens and roles</a><a href="agents.html">Agents</a><a href="data-model.html">Data</a><a href="server-api.html">Server</a><a href="code-map.html">Code reference</a><a href="code-walkthroughs.html">Code walkthroughs</a><a href="deep-agents.html">Deep: agents</a><a href="deep-sandbox.html" class=on>Deep: sandbox</a><a href="deep-csv.html">Deep: CSV</a><a href="sign-in.html">Sign-in</a><a href="firebase.html">Firebase</a><a href="keys-and-deployment.html">Keys and deployment</a></nav></div></header>
+<div class="wrap" id="top">
+<h1>Deep dive: the agent sandbox</h1>
+<p class="lead">How AI-written code is run, what it can touch, and how to make it safer.</p>
+<div class="pagetoc"><b>On this page</b><ul><li><a href="#purpose">What the sandbox is for</a></li><li><a href="#source">The worker, step by step</a></li><li><a href="#protocol">Messages and timing</a></li><li><a href="#contract">What the AI code can use and must return</a></li><li><a href="#trust">What the sandbox protects, and what it does not</a></li><li><a href="#harden">Hardening options</a></li><li><a href="#snippet">Option 2 sketch: remove risky globals</a></li><li><a href="#tests">How to test the sandbox</a></li></ul></div>
+
+<h2 id="purpose">What the sandbox is for</h2>
+<p>The AI writes JavaScript to answer a question. That code must run on the user's own data, quickly, and without freezing the screen. <code>DataAgentEngine</code> runs it in a <b>Web Worker</b>: a separate background thread in the browser with its own memory that talks to the page only through messages. Heavy loops in the code cannot freeze the interface, and the worker can be ended at any time.</p>
+<svg class="dg" viewBox="0 0 900 412" role="img" aria-label="Sandbox message protocol" xmlns="http://www.w3.org/2000/svg"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><polygon points="0,0 10,5 0,10"/></marker></defs><line class="life" x1="60.0" y1="50" x2="60.0" y2="402"/><rect class="b hl" x="-2.0" y="8" width="124" height="40" rx="9"/><text class="t" x="60.0" y="24.5" text-anchor="middle">Page</text><text class="t" x="60.0" y="40.5" text-anchor="middle">(DataAgentEngine)</text><line class="life" x1="450.0" y1="50" x2="450.0" y2="402"/><rect class="b hl" x="388.0" y="8" width="124" height="40" rx="9"/><text class="t" x="450.0" y="32.5" text-anchor="middle">Web Worker</text><line class="life" x1="840.0" y1="50" x2="840.0" y2="402"/><rect class="b hl" x="778.0" y="8" width="124" height="40" rx="9"/><text class="t" x="840.0" y="32.5" text-anchor="middle">jsDelivr CDN</text><path class="a" d="M60.0 84 L450.0 84"/><text class="tn" x="255.0" y="77" text-anchor="middle">new Worker(blob URL)</text><path class="a" d="M450.0 130 L840.0 130"/><text class="tn" x="645.0" y="123" text-anchor="middle">importScripts: Danfo.js, TensorFlow.js</text><path class="a d" d="M840.0 176 L450.0 176"/><text class="tn" x="645.0" y="169" text-anchor="middle">libraries</text><path class="a" d="M60.0 222 L450.0 222"/><text class="tn" x="255.0" y="215" text-anchor="middle">postMessage { data, code }</text><path class="a d" d="M450.0 268 L60.0 268"/><text class="tn" x="255.0" y="261" text-anchor="middle">{ type: "log" } for each console.log</text><path class="a d" d="M450.0 314 L60.0 314"/><text class="tn" x="255.0" y="307" text-anchor="middle">{ type: "result", success, result | error }</text><path class="a" d="M60.0 360 L450.0 360"/><text class="tn" x="255.0" y="353" text-anchor="middle">terminate() on result, error or timeout</text></svg><p class="cap">Figure 17. Message protocol between the page and the worker.</p>
+
+<h2 id="source">The worker, step by step</h2>
+<p>The worker's code is a text string inside <code>DataAgentEngine.executeInWorker</code>. It is turned into a file-like address (a Blob URL) and started with <code>new Worker(url)</code>. In plain terms it does five things:</p>
+<ol>
+<li><b>Loads two libraries</b> from the jsDelivr CDN with <code>importScripts</code>: Danfo.js 1.1.2 (data tables) and TensorFlow.js 4.10.0 (machine learning). These versions are fixed in the string and are <i>not</i> the versions in <code>package.json</code>.</li>
+<li><b>Mirrors <code>console.log</code></b>: each call is turned into text and sent to the page as <code>{ type: 'log', message }</code>, so the screen can show a live log.</li>
+<li><b>Waits for a message</b> <code>{ data, code }</code>.</li>
+<li><b>Builds the function</b> <code>new Function('data', 'dfd', 'tf', "return (async () =&gt; { ...code... })();")</code> and awaits it. The AI's code is therefore the body of an async function with three names in scope.</li>
+<li><b>Replies</b> once with <code>{ type: 'result', success: true, result }</code> or <code>{ type: 'result', success: false, error }</code>.</li>
+</ol>
+<pre><code>self.onmessage = async function(e) {
+  const { data, code } = e.data;
+  try {
+    const analysisFn = new Function('data', 'dfd', 'tf', `
+      return (async () =&gt; {
+        ${code}
+      })();
+    `);
+    const result = await analysisFn(data, self.dfd, self.tf);
+    self.postMessage({ type: 'result', success: true, result });
+  } catch (error) {
+    self.postMessage({ type: 'result', success: false, error: error.message || String(error) });
+  }
+};</code></pre>
+
+<h2 id="protocol">Messages and timing</h2>
+<div class="tablewrap card"><table>
+<thead><tr><th>Direction</th><th>Message</th><th>Meaning</th></tr></thead>
+<tbody><tr><td>Page to worker</td><td><code>{ data, code }</code></td><td>Run this code on this data. The data is copied, not shared</td></tr><tr><td>Worker to page</td><td><code>{ type: "log", message }</code></td><td>A <code>console.log</code> line from the AI code; forwarded to the screen's log</td></tr><tr><td>Worker to page</td><td><code>{ type: "result", success: true, result }</code></td><td>Finished; the result is copied to the page</td></tr><tr><td>Worker to page</td><td><code>{ type: "result", success: false, error }</code></td><td>The code threw; only the message text is returned</td></tr><tr><td>Page</td><td><code>worker.onerror</code></td><td>A failure outside the code (for example the library could not load): the engine rejects with that message</td></tr></tbody></table></div>
+<div class="tablewrap card"><table>
+<thead><tr><th>Item</th><th>Behaviour</th></tr></thead>
+<tbody><tr><td>Sniff test</td><td>First 5 rows of each table, <b>5 second</b> limit</td></tr><tr><td>Full run</td><td>All rows, <b>60 second</b> limit</td></tr><tr><td>Timeout</td><td>A timer calls <code>stop()</code>, which ends the worker with <code>terminate()</code> (this also stops infinite loops) and rejects with "Execution timed out"</td></tr><tr><td>One at a time</td><td><code>executeInWorker</code> begins with <code>stop()</code>, so an engine object runs one worker at a time; each screen creates its own engine object</td></tr><tr><td>Cleanup</td><td>The worker is ended after every result. The Blob URL is not released with <code>URL.revokeObjectURL</code>, a minor memory leak per run</td></tr><tr><td>Libraries</td><td>Fetched from the CDN each time a worker starts; the browser cache normally serves them after the first time</td></tr></tbody></table></div>
+
+<h2 id="contract">What the AI code can use and must return</h2>
+<ul>
+<li><b>In scope:</b> <code>data</code> (object: file name to array of row objects), <code>dfd</code> (Danfo.js), <code>tf</code> (TensorFlow.js), and standard JavaScript. The code-writing prompt tells the AI to use <code>data</code> directly, not to load CSV files or call <code>fetch</code>.</li>
+<li><b>Must return</b> plain data: numbers, text, arrays and objects. The result travels back by <i>structured clone</i>, so functions, TensorFlow tensors or Danfo objects cannot be returned; convert them first (for example with <code>.values</code> or <code>.arraySync()</code>). A failure here surfaces as an error and triggers a retry.</li>
+<li><b>Special keys:</b> <code>chartSpec</code> (<code>{ type, data, options? }</code>, a Chart.js description) is drawn as a chart by <code>SmartResultViewer</code>; <code>summary</code>, <code>accuracy</code> and <code>metrics</code> are picked up as headline numbers in the strategic flow.</li>
+<li><b>Debugging aid:</b> the prompt asks the AI to <code>console.log</code> each major step and the columns it found, so errors can be traced in the log.</li>
+</ul>
+
+<h2 id="trust">What the sandbox protects, and what it does not</h2>
+<svg class="dg" viewBox="0 0 940 400" role="img" aria-label="Sandbox trust boundary" xmlns="http://www.w3.org/2000/svg"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><polygon points="0,0 10,5 0,10"/></marker></defs><rect class="b zone" x="15" y="12" width="520" height="370" rx="12"/><text class="ts" x="27" y="29">The page (the app's own origin)</text><rect class="b " x="35" y="50" width="230" height="56" rx="9"/><text class="t" x="150.0" y="74.5" text-anchor="middle">Sign-in state</text><text class="ts" x="150.0" y="90.5" text-anchor="middle">login token in browser storage</text><rect class="b " x="285" y="50" width="230" height="56" rx="9"/><text class="t" x="400.0" y="74.5" text-anchor="middle">CSV data and settings</text><text class="ts" x="400.0" y="90.5" text-anchor="middle">IndexedDB, local storage</text><rect class="b " x="35" y="140" width="230" height="56" rx="9"/><text class="t" x="150.0" y="164.5" text-anchor="middle">UI and agents</text><text class="ts" x="150.0" y="180.5" text-anchor="middle">prompts, results</text><rect class="b hl" x="285" y="140" width="230" height="56" rx="9"/><text class="t" x="400.0" y="164.5" text-anchor="middle">DataAgentEngine</text><text class="ts" x="400.0" y="180.5" text-anchor="middle">builds and manages the worker</text><rect class="b good" x="35" y="260" width="480" height="90" rx="9"/><text class="t" x="275.0" y="301.5" text-anchor="middle">What you want protected</text><text class="ts" x="275.0" y="317.5" text-anchor="middle">user data, login token, AI calls, other people's work</text><rect class="b zone" x="600" y="12" width="325" height="370" rx="12"/><text class="ts" x="612" y="29">Web Worker (runs AI-written code)</text><rect class="b " x="620" y="50" width="285" height="56" rx="9"/><text class="t" x="762.5" y="74.5" text-anchor="middle">Danfo.js + TensorFlow.js</text><text class="ts" x="762.5" y="90.5" text-anchor="middle">loaded from a public CDN</text><rect class="b amb" x="620" y="140" width="285" height="70" rx="9"/><text class="t" x="762.5" y="163.5" text-anchor="middle">AI-written code</text><text class="ts" x="762.5" y="179.5" text-anchor="middle">gets: data, dfd, tf</text><text class="ts" x="762.5" y="195.5" text-anchor="middle">has: timer limits only</text><path class="a" d="M515 168 L620 168"/><text class="ts" x="567" y="138" text-anchor="middle">data in,</text><text class="ts" x="567" y="153" text-anchor="middle">result out</text><rect class="b bad" x="620" y="260" width="285" height="90" rx="9"/><text class="t" x="762.5" y="285.5" text-anchor="middle">Not blocked today</text><text class="ts" x="762.5" y="301.5" text-anchor="middle">network requests, browser storage</text><text class="ts" x="762.5" y="317.5" text-anchor="middle">(same origin), heavy CPU</text><text class="ts" x="762.5" y="333.5" text-anchor="middle">until the time limit</text><path class="a d r" d="M620 305 L515 305"/><text class="ts" x="570" y="297" text-anchor="middle">can likely reach</text></svg><p class="cap">Figure 18. What the worker is meant to do, and what it can still reach (see the risk table below).</p>
+<div class="tablewrap card"><table>
+<thead><tr><th>Concern</th><th>Today</th><th>Note</th></tr></thead>
+<tbody><tr><td>Freezing the screen</td><td><span class="pill grn">Protected</span></td><td>Work happens off the main thread</td></tr><tr><td>Runaway loops</td><td><span class="pill grn">Protected</span></td><td>Time limits and <code>terminate()</code></td></tr><tr><td>Reading or changing the page and its screens</td><td><span class="pill grn">Protected</span></td><td>A worker has no access to the page's elements or variables</td></tr><tr><td>Network requests to anywhere</td><td><span class="pill red">Not blocked</span></td><td>Workers can call <code>fetch</code>. The app sets no content security policy, so there is no allow-list of web addresses</td></tr><tr><td>Reading browser storage</td><td><span class="pill amb">Likely reachable</span></td><td>A worker started from a Blob URL normally has the same origin as the page, so it can open the same browser databases (the CSV files and, depending on how Firebase stores sign-in, sign-in state). Please verify in your browser before relying on this</td></tr><tr><td>Using lots of memory</td><td><span class="pill amb">No cap</span></td><td>The browser decides; a very large allocation can crash the tab</td></tr><tr><td>Hostile instructions hidden in data</td><td><span class="pill amb">Possible</span></td><td>Cell text and headers reach the AI, which writes the code. See <a href="deep-agents.html#pitfalls">Agents: pitfalls</a></td></tr><tr><td>Supply chain</td><td><span class="pill amb">Depends on a CDN</span></td><td>Libraries load from jsDelivr with no integrity check, so a compromised CDN file would run inside the worker</td></tr></tbody></table></div>
+<div class="note"><b>In short:</b> the worker keeps the app responsive and limits damage from bugs. It is not built to withstand deliberate attacks. For sensitive data, harden it using the options below.</div>
+
+<h2 id="harden">Hardening options</h2>
+<p>From cheapest to strongest. These are design suggestions that have not been tested in this app.</p>
+<div class="tablewrap card"><table>
+<thead><tr><th>#</th><th>Option</th><th>Effort (my estimate)</th><th>What it adds</th></tr></thead>
+<tbody><tr><td>1</td><td>Add a <b>Content Security Policy</b> header from <code>server.ts</code> that limits <code>connect-src</code> to the addresses the app really needs (its own server, Firebase, GitHub). A Blob-URL worker normally follows the CSP of the page that created it</td><td>0.5 to 1 day, mostly testing Firebase and Google sign-in</td><td>Blocks requests to unknown addresses. Allowed addresses (such as Google services) stay reachable</td></tr><tr><td>2</td><td><b>Remove risky globals</b> inside the worker before running the AI code (see the snippet below)</td><td>1 to 2 hours</td><td>Stops accidental and simple attempts. A determined script can still reach the originals through the prototype chain</td></tr><tr><td>3</td><td><b>Bundle the libraries</b> with the app (or add a subresource-integrity check) instead of the CDN</td><td>0.5 day</td><td>Removes the CDN dependency and its supply-chain risk; works offline</td></tr><tr><td>4</td><td>Run the worker inside a <b>sandboxed iframe</b> (<code>sandbox="allow-scripts"</code>, a different origin) with its own strict CSP</td><td>2 to 4 days</td><td>The strongest option: no access to the app's storage and no network. Needs a small message bridge and careful testing</td></tr><tr><td>5</td><td><b>Cap result and data size</b> and <b>log</b> the code that ran, so unusual code is traceable</td><td>0.5 day</td><td>Limits cost and gives an audit trail</td></tr></tbody></table></div>
+<h3 id="snippet">Option 2 sketch: remove risky globals</h3>
+<pre><code>// in the worker string, right after the two importScripts(...) lines:
+const blocked = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource',
+                 'indexedDB', 'caches', 'importScripts', 'BroadcastChannel'];
+for (const name of blocked) {
+  try { Object.defineProperty(self, name, { value: undefined, writable: false, configurable: false }); }
+  catch (e) { /* some names cannot be redefined; ignore */ }
+}
+// then continue with self.onmessage = ...</code></pre>
+<p class="small">Check TensorFlow.js still works after this: it may look for some of these names when it starts.</p>
+
+<h2 id="tests">How to test the sandbox</h2>
+<p>Use a throw-away project and put each snippet where the engine runs code (for example in a small test page that calls <code>new DataAgentEngine().runAnalysis(code, data)</code>).</p>
+<div class="tablewrap card"><table>
+<thead><tr><th>Test code</th><th>Expected today</th><th>Expected after hardening</th></tr></thead>
+<tbody><tr><td><code>while(true){}</code></td><td>Stops after the time limit: "Execution timed out"</td><td>Same</td></tr><tr><td><code>return typeof document</code></td><td><code>"undefined"</code> (no page access)</td><td>Same</td></tr><tr><td><code>const r = await fetch("https://example.com"); return r.status</code></td><td>Likely succeeds</td><td>Fails (CSP or removed global)</td></tr><tr><td><code>return typeof indexedDB</code></td><td><code>"object"</code></td><td><code>"undefined"</code> (option 2) or no access (option 4)</td></tr><tr><td><code>return { f: () =&gt; 1 }</code></td><td>Error: result cannot be copied</td><td>Same</td></tr><tr><td><code>console.log("hi"); return 1</code></td><td>Log line "hi", result 1</td><td>Same</td></tr></tbody></table></div>
+<p class="small">Related: <a href="agents.html#agents-exec">Agents: running generated code</a> · <a href="code-walkthroughs.html#w-engine">Walkthrough</a> · <a href="https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API" target="_blank" rel="noopener">MDN: Web Workers</a> · <a href="https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP" target="_blank" rel="noopener">MDN: Content Security Policy</a></p>
+
+</div>
+<footer class="site">Written from the ImpactLens source code (AI Studio export), 2 December 2026. Nothing was run; effort figures are estimates.</footer>
+</body>
+</html>
