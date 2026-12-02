@@ -1,0 +1,8 @@
+{
+  "name": "Nov 26 vN1 Tech4Dev: ImpactLens",
+  "description": "A multi-agent AI tool for NGOs to transform raw data into intelligence using natural language, featuring on-device ML and sandboxed code execution.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
