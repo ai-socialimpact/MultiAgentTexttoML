@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Keys and deployment | ImpactLens docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site"><div class="in"><a class="brand" href="index.html">ImpactLens docs</a><nav><a href="index.html">Home</a><a href="architecture.html">Architecture</a><a href="ui-workflows.html">Screens and roles</a><a href="agents.html">Agents</a><a href="data-model.html">Data</a><a href="server-api.html">Server</a><a href="sign-in.html">Sign-in</a><a href="firebase.html">Firebase</a><a href="keys-and-deployment.html" class=on>Keys and deployment</a></nav></div></header>
+<div class="wrap" id="top">
+<h1>Keys and deployment</h1>
+<p class="lead">How the API keys are protected, and the effort and steps to publish on Google AI Studio or AWS.</p>
+<div class="pagetoc"><b>On this page</b><ul><li><a href="#travel">1. How a key travels</a></li><li><a href="#keys">2. Where each key lives now</a></li><li><a href="#findings">3. Findings and recommendations</a></li><li><a href="#tasks">4. The two deployment tasks, step by step</a></li><li><a href="#effort">5. Effort comparison</a></li><li><a href="#guide">6. Step-by-step guide for non-technical readers</a></li></ul></div>
+
+
+
+<div class="card">
+<h3>The short version</h3>
+<ul style="margin:6px 0 0;padding-left:20px">
+<li><b>Keys stay on the server.</b> The browser never receives the Gemini, OpenAI or Claude keys. It calls the app's own <code>/api/llm/…</code> routes with the user's login token, and the server adds the key.</li>
+<li><b>Publishing from a fresh AI Studio:</b> about <b>1 to 3 hours</b>, no code changes.</li>
+<li><b>Deploying to AWS:</b> about <b>1 to 2 days</b> (container, App Runner, Secrets Manager, domain). No key rework is needed.</li>
+<li><b>One recommended addition</b> on either host: an approved-email list and spend limits, so only your people can use the AI routes.</li>
+</ul>
+</div>
+
+<h2 id="travel">1. How a key travels</h2>
+<div class="card">
+<div class="flow">
+<div class="node">Secrets panel (server environment)</div><div class="arrow">→</div>
+<div class="node">Browser calls <code>/api/llm/…</code> with the Firebase login token</div><div class="arrow">→</div>
+<div class="node good">Server checks login and model, adds the key, calls Google / OpenAI / Anthropic</div>
+</div>
+<p class="small">The CSV decryption key works the same way through <code>/api/decrypt-csv</code>.</p>
+</div>
+
+<h2 id="keys">2. Where each key lives now</h2>
+<div class="card tablewrap">
+<table>
+<thead><tr><th>Key</th><th>Where it is set</th><th>Where it is used</th><th>Who can see it</th></tr></thead>
+<tbody>
+<tr><td><b>GEMINI_DEFAULT_API_KEY</b></td><td>AI Studio Secrets (server environment)</td><td><code>server.ts</code> <code>/api/llm/gemini</code> only</td><td><span class="pill grn">Server only</span></td></tr>
+<tr><td><b>OPENAI_DEFAULT_API_KEY</b></td><td>Same</td><td><code>server.ts</code> <code>/api/llm/openai</code></td><td><span class="pill grn">Server only</span></td></tr>
+<tr><td><b>CLAUDE_DEFAULT_API_KEY</b></td><td>Same</td><td><code>server.ts</code> <code>/api/llm/claude</code></td><td><span class="pill grn">Server only</span></td></tr>
+<tr><td><b>KEYFORDECRYPTINGCSV</b></td><td>Same</td><td><code>server.ts</code> <code>/api/decrypt-csv</code> (AES-256-GCM)</td><td><span class="pill grn">Server only</span></td></tr>
+<tr><td><b>Firebase config</b> (web <code>apiKey</code> etc.)</td><td><code>firebase-applet-config.json</code> in the code</td><td>Login and database in <code>src/firebase.ts</code>; the server also uses it to check login tokens</td><td><span class="pill blu">Public by design</span>. Protection comes from <code>firestore.rules</code></td></tr>
+<tr><td><b>GEMINI_API_KEY</b> (AI Studio default key)</td><td>Secrets panel, added by AI Studio</td><td>Not used by this code</td><td>Server only. Remove it if unused</td></tr>
+</tbody></table>
+</div>
+<p class="small">In the code: <code>vite.config.ts</code> injects no keys; <code>src/lib/agents.ts</code> sends requests to the server routes; <code>server.ts</code> checks the Firebase login, allows only listed models, limits body size to 2 MB, and redacts keys from error messages.</p>
+
+<h2 id="findings">3. Findings and recommendations</h2>
+<div class="grid g3">
+<div class="card"><span class="pill amb">Medium</span><h3>Any signed-in Google user can call the AI routes</h3><p class="small">The server checks that someone is logged in, not who. The Pro/Basic roles are enforced only in the browser. Fix: an approved-email list (<code>ALLOWED_EMAILS</code> secret) and a per-user request limit.</p></div>
+<div class="card"><span class="pill amb">Low</span><h3>Set provider spend limits</h3><p class="small">Set a monthly cap on every key. This is the last line of defence if anything else fails.</p></div>
+<div class="card"><span class="pill amb">Low</span><h3>Firebase tied to the old project</h3><p class="small">A new host needs its web address under Firebase "Authorized domains" or Google sign-in fails.</p></div>
+<div class="card"><span class="pill amb">Low</span><h3>Weak key derivation</h3><p class="small">The CSV passphrase is hashed with plain SHA-256. Use a long random passphrase.</p></div>
+<div class="card"><span class="pill grn">OK</span><h3>Firebase web key is public</h3><p class="small">Normal for web apps. Keep <code>firestore.rules</code> deployed; they default-deny and check the owner.</p></div>
+</div>
+
+<h2 id="tasks">4. The two deployment tasks, step by step</h2>
+<div class="grid g2">
+<div class="card">
+<h3>Task 1: fresh AI Studio, then publish <span class="pill grn">Easy</span></h3>
+<ol class="steps">
+<li>Create a new app in AI Studio and bring the zip contents in (import or paste the files; check which import option your AI Studio shows).</li>
+<li>Open the <b>Secrets</b> panel. Add <code>GEMINI_DEFAULT_API_KEY</code>, <code>OPENAI_DEFAULT_API_KEY</code>, <code>CLAUDE_DEFAULT_API_KEY</code>, <code>KEYFORDECRYPTINGCSV</code>, with your own keys. Names must match exactly.</li>
+<li>Decide on Firebase: keep the existing <code>firebase-applet-config.json</code> (old data and users keep working), or let AI Studio set up a new Firebase project and redeploy <code>firestore.rules</code> (starts empty).</li>
+<li>Add the new published address to Firebase Console → Authentication → Authorized domains.</li>
+<li>Optional but recommended: add the <code>ALLOWED_EMAILS</code> limit described in section 3.</li>
+<li>Preview, test login, upload a CSV, run an AI query in each tab.</li>
+<li>Click <b>Publish</b> (Cloud Run), then search the published JavaScript in DevTools for <code>AIza</code>, <code>sk-proj</code>, <code>sk-ant</code>. Only the Firebase web key should appear.</li>
+</ol>
+<p class="small"><b>Key handling work:</b> none beyond secrets, since the code is already fixed.</p>
+</div>
+<div class="card">
+<h3>Task 2: deploy to AWS <span class="pill amb">Moderate</span></h3>
+<ol class="steps">
+<li>Pick a host for a Node/Express server: <b>AWS App Runner</b> (simplest) or ECS Fargate. A static-only S3 site will not work.</li>
+<li>Add a <code>Dockerfile</code>: install, <code>npm run build</code>, run the server with <code>NODE_ENV=production</code>. The <code>start</code> script is <code>node server.ts</code> and <code>tsx</code> is a dev dependency, so either move <code>tsx</code> to dependencies or compile <code>server.ts</code>.</li>
+<li>Put the four secrets (plus <code>ALLOWED_EMAILS</code>) in <b>AWS Secrets Manager</b> and inject them as runtime environment variables. <b>No key rework is needed</b>: the keys are no longer part of the build, so they will not end up in the image.</li>
+<li>Set a custom domain and HTTPS (ACM certificate, Route 53). Add the domain to Firebase Authorized domains.</li>
+<li>Set up logs, alarms and a redeploy pipeline (GitHub Actions or CodePipeline).</li>
+<li>Test the same way as Task 1, including the DevTools search.</li>
+</ol>
+<p class="small">Firebase Auth and Firestore stay on Google. Moving them to Cognito/DynamoDB is a separate project (2+ weeks, data migration).</p>
+</div>
+</div>
+
+<h2 id="effort">5. Effort comparison</h2>
+<div class="grid g3">
+<div class="card"><h3>Task 1: AI Studio</h3><div class="eff">1 to 3 hours</div><div class="bar"><i style="width:8%"></i></div>
+<p class="small">Secrets, Firebase domain, publish, check. Needs AI Studio access and new provider keys.</p></div>
+<div class="card"><h3>Task 2: AWS</h3><div class="eff">1 to 2 days</div><div class="bar"><i style="width:30%"></i></div>
+<p class="small">Container, App Runner, Secrets Manager, domain, HTTPS.</p></div>
+<div class="card"><h3>Both: access limits</h3><div class="eff">1 to 3 hours</div><div class="bar"><i style="width:8%"></i></div>
+<p class="small">Approved-email list and rate limit in <code>server.ts</code>, plus provider spend caps. Same on either host.</p></div>
+</div>
+
+<div class="card tablewrap" style="margin-top:14px">
+<table>
+<thead><tr><th></th><th>AI Studio (Task 1)</th><th>AWS (Task 2)</th></tr></thead>
+<tbody>
+<tr><td><b>Effort</b></td><td><span class="pill grn">Hours</span></td><td><span class="pill amb">1 to 2 days</span></td></tr>
+<tr><td><b>Code changes</b></td><td>None</td><td>Dockerfile and start script only</td></tr>
+<tr><td><b>Key safety</b></td><td><span class="pill grn">Server-side keys</span></td><td><span class="pill grn">Server-side keys</span> (Secrets Manager)</td></tr>
+<tr><td><b>Running cost / admin</b></td><td>Low, managed by Google</td><td>You manage the AWS bill, certificates, scaling, monitoring</td></tr>
+<tr><td><b>Firebase</b></td><td>Natural fit</td><td>Still needs Firebase (cross-cloud)</td></tr>
+<tr><td><b>Skills needed</b></td><td>Non-technical OK</td><td>Docker, AWS, Node</td></tr>
+<tr><td><b>Hosting</b></td><td>Google Cloud Run (managed, scalable), as Google's docs describe it</td><td>AWS App Runner (managed)</td></tr>
+<tr><td><b>Limits to check</b></td><td>Free "Starter Tier": 2 apps, one region, no custom domain, and not available to Google Workspace accounts (including Workspace for Nonprofits). A paid Google Cloud project with billing removes these limits</td><td>You set up and pay for AWS yourself</td></tr>
+<tr><td><b>Who looks after it</b></td><td>Google runs the servers. You keep the code and its packages up to date and republish after updates</td><td>AWS runs the servers. You also own builds, redeploys, monitoring and patching</td></tr>
+<tr><td><b>Best for</b></td><td>Teams without AWS skills who want the shortest path to a live, secured app</td><td>Organisations with an AWS-only policy, or with an AWS team and existing monitoring</td></tr>
+</tbody></table>
+</div>
+
+<div class="note"><b>Recommendation.</b> AI Studio is a valid production route, not only a pilot tool: Google's documentation describes publishing to a managed, scalable Cloud Run service, with custom domains on a paid Google Cloud project. Use a paid Google Cloud project with billing and budget alerts for real users. Add the approved-email limit and provider spend caps first. Choose AWS only if there is an AWS requirement, because it adds hosting work and still depends on Firebase.
+<br><b>What AI Studio does not give you out of the box:</b> a test copy separate from the live app, automatic updates of packages, and any uptime guarantee I could find in the pages I read. Mitigate with GitHub sync (to keep a copy and review changes), regular dependency updates followed by a republish, and Google Cloud monitoring and budgets.</div>
+
+<p class="small">Estimates are my judgment from reading the code, not measured. Not verified: that every AI feature still works after the change (the Gemini route returns only the reply text), the exact AI Studio import option for zips, and how the Firebase project is configured in the Google console.</p>
+
+<h2 id="guide">6. Step-by-step guide for non-technical readers</h2>
+<div class="card">
+<h3>Words you will see</h3>
+<ul style="margin:6px 0 0;padding-left:20px" class="small">
+<li><b>Secret:</b> a password-like value (such as an AI key) that the app uses but visitors never see.</li>
+<li><b>Repository (repo):</b> an online folder on GitHub that holds the app's files.</li>
+<li><b>Publish / deploy:</b> put the app on the internet so people can open it with a web address.</li>
+<li><b>Firebase:</b> Google's service that handles sign-in and stores your app's data.</li>
+</ul>
+</div>
+
+<div class="card" style="margin-top:14px">
+<h3>Before you start (both routes)</h3>
+<ol class="steps">
+<li>Have these ready: your Gemini key, OpenAI key and Claude key, and the passphrase for the encrypted CSV files (<code>KEYFORDECRYPTINGCSV</code>). Keep them in a password manager, not in email or chat.</li>
+<li>Have the app's zip file on your computer and unzip it into a folder.</li>
+<li>Sign in to a Google account and a GitHub account (free at github.com).</li>
+<li>Decide who may use the app, and collect their email addresses. You will use them in "Limit who can use the AI" below.</li>
+</ol>
+<span class="warn">Never paste a real key into a file in the zip, a GitHub repo, a chat or a screenshot.</span>
+</div>
+
+<div class="grid g2 guide" style="margin-top:14px">
+<div class="card" style="grid-column:1/-1">
+<h3>Route A: publish with Google AI Studio <span class="pill grn">about 1 to 3 hours</span></h3>
+<p class="small">AI Studio's documented way to bring in existing code is to import it from GitHub, so the first part puts the files on GitHub. Menu names can change slightly; follow the closest match on your screen.</p>
+
+<h3 style="margin-top:12px">Part 1. Put the files on GitHub</h3>
+<ol class="steps">
+<li><b class="where">At github.com</b>: click the <b>+</b> at the top right, then <b>New repository</b>. Name it, for example, <code>impactlens</code>. Choose <b>Private</b>. Click <b>Create repository</b>.</li>
+<li>On the new repository page, click <b>uploading an existing file</b>. Drag in everything from the unzipped folder, including sub-folders such as <code>src</code>, <code>components</code> and <code>public</code>. Click <b>Commit changes</b>.
+<span class="warn">If the upload refuses folders, use GitHub Desktop (free) or ask someone technical to push the folder.</span></li>
+<li>Check that <code>server.ts</code>, <code>package.json</code> and the <code>src</code> folder are visible in the repo. If you see a file named <code>.env</code> with real keys, delete it.</li>
+</ol>
+
+<h3 style="margin-top:12px">Part 2. Import into AI Studio</h3>
+<ol class="steps">
+<li>Go to <b>aistudio.google.com</b> and sign in. In the left menu, click <b>Build</b>.</li>
+<li>In the prompt box, click the <b>+</b> (Add files) icon and choose <b>Import from GitHub</b>. Allow access to GitHub when asked, pick the <code>impactlens</code> repo and confirm.
+<span class="see">You should see the project files in the code panel and a preview on the right.</span></li>
+<li>Wait for AI Studio to finish loading. Do not worry if the preview shows an error about missing keys yet; the next part fixes it.</li>
+</ol>
+
+<h3 style="margin-top:12px">Part 3. Add the secrets</h3>
+<ol class="steps">
+<li>Open <b>Settings</b> (gear icon) and click the <b>Secrets</b> tab.</li>
+<li>Click <b>Add secret</b> four times and enter these <b>names exactly as written</b> (capital letters and underscores matter), each with its value:
+<pre>GEMINI_DEFAULT_API_KEY
+OPENAI_DEFAULT_API_KEY
+CLAUDE_DEFAULT_API_KEY
+KEYFORDECRYPTINGCSV</pre>
+<span class="see">Each value shows as dots after you save.</span></li>
+<li>AI Studio may also add its own <code>GEMINI_API_KEY</code>. The app does not use it, so you can leave it.</li>
+</ol>
+
+<h3 style="margin-top:12px">Part 4. Limit who can use the AI (recommended)</h3>
+<ol class="steps">
+<li>In the Secrets tab, add a secret named <code>ALLOWED_EMAILS</code> with the approved addresses separated by commas, all lowercase, for example <code>anna@org.org,ben@org.org</code>.</li>
+<li>In the chat box, paste this and press Enter:
+<pre>SECURITY: restrict who can use the AI routes.
+Add a server secret ALLOWED_EMAILS (comma-separated, lowercase). In server.ts, make the login check return the user's email and emailVerified. Make /api/llm/gemini, /api/llm/openai, /api/llm/claude and /api/decrypt-csv return 403 unless the email is verified and in ALLOWED_EMAILS. If ALLOWED_EMAILS is empty or missing, deny everyone. Add a per-user rate limit of 60 requests per 10 minutes on /api/llm/* returning 429. Never log tokens or keys. Keep existing model allowlists and body size limits.</pre></li>
+<li>Wait for AI Studio to finish and review what it changed.</li>
+</ol>
+
+<h3 style="margin-top:12px">Part 5. Sign-in and data (Firebase)</h3>
+<ol class="steps">
+<li>The app comes with a file called <code>firebase-applet-config.json</code> that points to an existing Firebase project. If you keep it, existing users and data continue to work. If you want a clean start instead, ask AI Studio in the chat to "set up Firebase for this app", and accept the new project it creates.</li>
+<li>After publishing (Part 6) you will get a web address. Open <b>console.firebase.google.com</b>, choose your project, go to <b>Authentication</b>, then <b>Settings</b>, then <b>Authorized domains</b>, click <b>Add domain</b> and paste the address without <code>https://</code>.
+<span class="warn">If you skip this, "Sign in with Google" will fail on the live site.</span></li>
+</ol>
+
+<h3 style="margin-top:12px">Part 6. Test, then publish</h3>
+<ol class="steps">
+<li>In the preview, sign in, upload a small CSV, and run one AI question in each tab. Fix any error AI Studio shows by pasting it into the chat.</li>
+<li>Click <b>Publish</b> (top right, or the Publish tab in the side panel). Follow the prompts to deploy to <b>Cloud Run</b>. You may be asked to choose or create a Google Cloud project and to enable billing.
+<span class="warn">Cloud Run can cost money depending on use. AI calls are billed by Google, OpenAI and Anthropic through your keys.</span></li>
+<li>When it finishes, copy the web address and do the Firebase step in Part 5.</li>
+<li>Open the live site in a private browser window and sign in.</li>
+</ol>
+
+<h3 style="margin-top:12px">Part 7. Check that keys are safe</h3>
+<ol class="steps">
+<li>On the live site, press <b>F12</b> (or right-click, <b>Inspect</b>), open the <b>Sources</b> tab, and press <b>Ctrl+Shift+F</b> (Cmd+Option+F on Mac) to search all files.</li>
+<li>Type <code>sk-ant</code> and press <b>Enter</b>; then <code>sk-proj</code>; then <code>AIza</code>.
+<span class="see">Expected: nothing for <code>sk-ant</code> and <code>sk-proj</code>. <code>AIza</code> may show one result that is part of the Firebase settings; that one is normal.</span></li>
+<li>Sign in with an email that is <b>not</b> on your list and run an AI question. It should be refused.</li>
+</ol>
+
+<h3 style="margin-top:12px">Part 8. Set spending caps</h3>
+<ol class="steps">
+<li>Google: in Google Cloud Console, open <b>Billing</b>, then <b>Budgets and alerts</b>, and create a monthly budget with email alerts.</li>
+<li>OpenAI: in the dashboard, under billing or limits, set a monthly spend limit.</li>
+<li>Anthropic: in the Console, under limits, set a monthly spend limit.</li>
+</ol>
+</div>
+</div>
+
+<div class="card guide" style="margin-top:14px">
+<h3>Route B: publish on AWS <span class="pill amb">about 1 to 2 days</span></h3>
+<p class="small">This route runs the app on <b>AWS App Runner</b>, which builds the code from GitHub and gives you a secure web address. Ask a technical colleague to join for Parts 2 and 3 if this is your first time on AWS. Screens change over time; follow the closest match.</p>
+
+<h3 style="margin-top:12px">Part 1. Put the files on GitHub</h3>
+<ol class="steps">
+<li>Do Route A, Part 1 (private GitHub repo with all the files).</li>
+<li>One small code change is needed so the live server can start. The server runs using a tool called <code>tsx</code> that is currently listed as a development-only tool. Use any AI coding assistant, or AI Studio's chat, with this request:
+<pre>In package.json, move "tsx" from devDependencies to dependencies, and set the "start" script to "tsx server.ts". Make sure "npm run build" still works. Do not change anything else.</pre>
+Then copy the updated <code>package.json</code> into your GitHub repo (open it on GitHub, click the pencil icon, paste, <b>Commit changes</b>).</li>
+<li>Do the "Limit who can use the AI" step from Route A, Part 4, using the chat prompt in the same way, and update <code>server.ts</code> in GitHub the same way.</li>
+</ol>
+
+<h3 style="margin-top:12px">Part 2. Set up AWS</h3>
+<ol class="steps">
+<li>Go to <b>aws.amazon.com</b>, create an account (a credit card is required) or sign in. Use the <b>region</b> menu (top right) to pick one close to your users and stay in it throughout.</li>
+<li>In the search bar at the top, type <b>Secrets Manager</b> and open it. Click <b>Store a new secret</b>, choose <b>Other type of secret</b>, add one row for each key and click <b>Next</b>. Name it <code>impactlens</code> and finish:
+<pre>GEMINI_DEFAULT_API_KEY      (your Gemini key)
+OPENAI_DEFAULT_API_KEY      (your OpenAI key)
+CLAUDE_DEFAULT_API_KEY      (your Claude key)
+KEYFORDECRYPTINGCSV         (the passphrase)
+ALLOWED_EMAILS              (anna@org.org,ben@org.org)</pre>
+<span class="warn">Simpler but less safe option: type these as plain environment variables in App Runner (Part 3). Secrets Manager is the recommended route.</span></li>
+</ol>
+
+<h3 style="margin-top:12px">Part 3. Create the App Runner service</h3>
+<ol class="steps">
+<li>Search for <b>App Runner</b> and open it. Click <b>Create service</b>.</li>
+<li><b>Source:</b> choose <b>Source code repository</b>. Click <b>Add new</b> to connect GitHub, sign in and allow access, then choose your <code>impactlens</code> repo and the <code>main</code> branch.</li>
+<li><b>Deployment:</b> choose <b>Automatic</b> if you want every GitHub change to redeploy, or <b>Manual</b> to control it.</li>
+<li><b>Build settings:</b> choose <b>Configure all settings here</b>, runtime <b>Nodejs 22</b> (or the newest offered).
+<pre>Build command:  npm ci &amp;&amp; npm run build
+Start command:  npm start
+Port:           3000</pre></li>
+<li><b>Environment variables:</b> add <code>NODE_ENV</code> with value <code>production</code>. For each of the five secrets from Part 2, add a variable of type <b>Secrets Manager</b> pointing to that secret. App Runner will ask for an <b>instance role</b> that can read secrets; let it create one, or ask your AWS administrator to.</li>
+<li><b>Service settings:</b> a small size is enough to start (for example 1 vCPU, 2 GB). Leave the health check on its default (<b>TCP</b>).</li>
+<li>Click <b>Create and deploy</b>. It takes several minutes.
+<span class="see">You should see the status change to <b>Running</b> and a "Default domain" address ending in <code>awsapprunner.com</code>.</span></li>
+<li>If the status shows <b>Create failed</b>, open the <b>Logs</b> tab. Copy the last lines and ask a technical colleague or an AI assistant; the usual causes are a wrong start command or a missing environment variable.</li>
+</ol>
+
+<h3 style="margin-top:12px">Part 4. Sign-in (Firebase) and the web address</h3>
+<ol class="steps">
+<li>Copy the default domain address from App Runner.</li>
+<li>Do Route A, Part 5, step 2 to add it under Firebase <b>Authorized domains</b>.</li>
+<li>Optional custom address such as <code>app.yourorg.org</code>: in App Runner open <b>Custom domains</b>, click <b>Link domain</b>, and enter your name. AWS shows records to add where your domain is managed. Wait until the status says <b>Active</b>, then add this new domain to Firebase Authorized domains as well.</li>
+</ol>
+
+<h3 style="margin-top:12px">Part 5. Test and check</h3>
+<ol class="steps">
+<li>Open the address in a private browser window, sign in, upload a small CSV and run an AI question in each tab.</li>
+<li>Repeat Route A, Part 7 to confirm no keys are visible and that a non-listed email is refused.</li>
+</ol>
+
+<h3 style="margin-top:12px">Part 6. Costs and safety on AWS</h3>
+<ol class="steps">
+<li>In AWS, open <b>Billing</b>, then <b>Budgets</b>, and create a monthly cost budget with an email alert.</li>
+<li>Do Route A, Part 8 for the AI providers' spend limits.</li>
+<li>To update the app later, change the files in GitHub. With <b>Automatic</b> deployment AWS rebuilds by itself; otherwise click <b>Deploy</b> in App Runner.</li>
+<li>To stop all charges, open the service and choose <b>Delete</b>, then delete the secret in Secrets Manager.</li>
+</ol>
+<span class="warn">I did not test these AWS steps or the exact screen names. Plan for an hour of trial and error on first use, and expect a technical person to help if anything fails.</span>
+</div>
+
+<details><summary>If something goes wrong</summary>
+<ul class="small">
+<li><b>"Sign in with Google" fails on the live site:</b> the address is missing from Firebase Authorized domains.</li>
+<li><b>AI answers fail with a "not configured" message:</b> a secret name is misspelled or missing. Compare with the list in Route A, Part 3.</li>
+<li><b>AI answers fail with 403:</b> your email is not in <code>ALLOWED_EMAILS</code>, or the list has spaces or capital letters.</li>
+<li><b>Everything fails with 429:</b> the request limit was reached; wait ten minutes.</li>
+<li><b>Preview works but the published app does not:</b> in AI Studio check that the secrets are saved, then publish again.</li>
+</ul>
+</details>
+
+
+</div>
+<footer class="site">Written from the ImpactLens source code (AI Studio export), 2 December 2026. Nothing was run; effort figures are estimates.</footer>
+</body>
+</html>

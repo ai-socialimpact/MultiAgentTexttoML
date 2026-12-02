@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Sign-in: Google single sign-on and alternatives | ImpactLens docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site"><div class="in"><a class="brand" href="index.html">ImpactLens docs</a><nav><a href="index.html">Home</a><a href="architecture.html">Architecture</a><a href="ui-workflows.html">Screens and roles</a><a href="agents.html">Agents</a><a href="data-model.html">Data</a><a href="server-api.html">Server</a><a href="sign-in.html" class=on>Sign-in</a><a href="firebase.html">Firebase</a><a href="keys-and-deployment.html">Keys and deployment</a></nav></div></header>
+<div class="wrap" id="top">
+<h1>Sign-in: Google single sign-on and alternatives</h1>
+<p class="lead">How people prove who they are, and how to support staff who do not use Google.</p>
+<div class="pagetoc"><b>On this page</b><ul><li><a href="#sso-today">How it works today</a></li><li><a href="#sso-roles">Role gate (Pro / Basic)</a></li><li><a href="#sso-other">If staff do not use Google: other sign-in options</a></li><li><a href="#sso-how">How to change the code</a></li></ul></div>
+
+<h3 id="sso-today">How it works today</h3>
+<svg class="dg" viewBox="0 0 900 458" role="img" aria-label="Sign-in sequence" xmlns="http://www.w3.org/2000/svg"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><polygon points="0,0 10,5 0,10"/></marker></defs><line class="life" x1="60.0" y1="50" x2="60.0" y2="448"/><rect class="b hl" x="-2.0" y="8" width="124" height="40" rx="9"/><text class="t" x="60.0" y="32.5" text-anchor="middle">User</text><line class="life" x1="255.0" y1="50" x2="255.0" y2="448"/><rect class="b hl" x="193.0" y="8" width="124" height="40" rx="9"/><text class="t" x="255.0" y="24.5" text-anchor="middle">ImpactLens</text><text class="t" x="255.0" y="40.5" text-anchor="middle">(browser)</text><line class="life" x1="450.0" y1="50" x2="450.0" y2="448"/><rect class="b hl" x="388.0" y="8" width="124" height="40" rx="9"/><text class="t" x="450.0" y="32.5" text-anchor="middle">Firebase Auth</text><line class="life" x1="645.0" y1="50" x2="645.0" y2="448"/><rect class="b hl" x="583.0" y="8" width="124" height="40" rx="9"/><text class="t" x="645.0" y="32.5" text-anchor="middle">Google</text><line class="life" x1="840.0" y1="50" x2="840.0" y2="448"/><rect class="b hl" x="778.0" y="8" width="124" height="40" rx="9"/><text class="t" x="840.0" y="32.5" text-anchor="middle">Server</text><path class="a" d="M60.0 84 L255.0 84"/><text class="tn" x="157.5" y="77" text-anchor="middle">click "Sign in with Google"</text><path class="a" d="M255.0 130 L450.0 130"/><text class="tn" x="352.5" y="123" text-anchor="middle">signInWithPopup</text><path class="a" d="M450.0 176 L645.0 176"/><text class="tn" x="547.5" y="169" text-anchor="middle">Google login pop-up</text><path class="a d" d="M645.0 222 L450.0 222"/><text class="tn" x="547.5" y="215" text-anchor="middle">identity confirmed</text><path class="a d" d="M450.0 268 L255.0 268"/><text class="tn" x="352.5" y="261" text-anchor="middle">signed login token (ID token)</text><path class="a" d="M255.0 314 L840.0 314"/><text class="tn" x="547.5" y="307" text-anchor="middle">AI or decrypt call + token</text><path class="a" d="M840.0 360 L450.0 360"/><text class="tn" x="645.0" y="353" text-anchor="middle">verify token</text><path class="a d" d="M450.0 406 L840.0 406"/><text class="tn" x="645.0" y="399" text-anchor="middle">valid, user id</text></svg><p class="cap">Figure 7. Sign-in sequence. Google proves who the person is; Firebase issues the token the app uses.</p>
+<div class="flow">
+<div class="node"><b>1</b>User clicks "Sign in with Google" (<code>Login.tsx</code>)</div><div class="arrow">→</div>
+<div class="node"><b>2</b><code>AuthContext.login()</code> opens a Google pop-up via <code>signInWithPopup</code></div><div class="arrow">→</div>
+<div class="node hl"><b>3</b>Firebase Authentication issues a signed login token (ID token)</div><div class="arrow">→</div>
+<div class="node"><b>4</b>App creates <code>users/{uid}</code> in Firestore on first login</div><div class="arrow">→</div>
+<div class="node good"><b>5</b>Token is sent to the server and checked on every AI and decrypt call</div>
+</div>
+<ul>
+<li><b>Firebase is the identity system.</b> Google is just one way to prove who you are to Firebase. The app code never sees a Google password.</li>
+<li><b>Firestore rules</b> (<code>firestore.rules</code>) use the signed-in user's id so people can only read and write their own projects and history. Saved Favourites are readable by every signed-in user (a shared team library).</li>
+<li><b>The server</b> (<code>server.ts</code>, <code>verifyFirebaseIdToken</code>) accepts a request only if Firebase confirms the token is valid. It works with <i>any</i> sign-in method Firebase supports, as long as the user ends up with a Firebase token.</li>
+<li>Login only works on web addresses listed under Firebase <i>Authorized domains</i>.</li>
+</ul>
+<p class="refs"><b>Further reading:</b>
+<a href="https://firebase.google.com/docs/auth/web/google-signin" target="_blank" rel="noopener">Firebase: Google sign-in for web</a> ·
+<a href="https://firebase.google.com/docs/auth/admin/verify-id-tokens" target="_blank" rel="noopener">Firebase: verifying ID tokens</a> ·
+<a href="https://firebase.google.com/docs/firestore/security/get-started" target="_blank" rel="noopener">Firestore security rules</a></p>
+
+<h3 id="sso-roles">Role gate (Pro / Basic)</h3>
+<p>After signing in, the user picks a role ("Role 1: Pro" or "Role 2: Basic"). Pro unlocks all tabs; Basic limits access to Favourites, History, Saved Queries and Files.</p>
+<div class="note bad"><b>Important:</b> the role is decided in the browser by typing a shared password that is written in <code>AuthContext.tsx</code> (<code>ROLE_PASSWORDS</code>). Anyone can read it from the website's JavaScript, and the server does not check roles. It works as a convenience switch, not as access control. Replace it before relying on it, for example with roles stored on the user (Firebase custom claims) and checked by the server, or an approved-email list on the server.</div>
+<p class="refs"><b>Further reading:</b> <a href="https://firebase.google.com/docs/auth/admin/custom-claims" target="_blank" rel="noopener">Firebase custom claims (roles)</a></p>
+
+<h3 id="sso-other">If staff do not use Google: other sign-in options</h3>
+<p>Because Firebase issues the login token whatever method is used, most options need only small changes in the sign-in code. The server check and the Firestore rules keep working unchanged.</p>
+<div class="tablewrap card"><table>
+<thead><tr><th>Option</th><th>Best when</th><th>Effort (my estimate)</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td><b>A. Email and password</b><br><a href="https://firebase.google.com/docs/auth/web/password-auth" target="_blank" rel="noopener">Docs</a></td><td>Small teams without a central identity system</td><td><span class="pill grn">Hours</span></td><td>Enable in Firebase console. Add a login form. Staff manage their own passwords; you handle resets and verified emails</td></tr>
+<tr><td><b>B. Email link (no password)</b><br><a href="https://firebase.google.com/docs/auth/web/email-link-auth" target="_blank" rel="noopener">Docs</a></td><td>Staff who dislike passwords but have email</td><td><span class="pill grn">Hours</span></td><td>User gets a one-time link by email</td></tr>
+<tr><td><b>C. Other ready-made providers</b> (Microsoft, GitHub, Apple, etc.)<br><a href="https://firebase.google.com/docs/auth/web/microsoft-oauth" target="_blank" rel="noopener">Microsoft docs</a></td><td>Staff use Microsoft 365 or similar</td><td><span class="pill grn">Hours</span></td><td>Enable provider and register the app with it</td></tr>
+<tr><td><b>D. Their own single sign-on (SAML or OIDC)</b><br><a href="https://firebase.google.com/docs/auth/web/saml" target="_blank" rel="noopener">SAML</a> · <a href="https://firebase.google.com/docs/auth/web/openid-connect" target="_blank" rel="noopener">OIDC</a></td><td>Organisation has an identity provider (Okta, Entra ID, Keycloak, …)</td><td><span class="pill amb">1 to 3 days</span> plus their IT team</td><td>Needs the Firebase "Identity Platform" upgrade. Their IT provides metadata and test accounts</td></tr>
+<tr><td><b>E. Custom login bridge</b><br><a href="https://firebase.google.com/docs/auth/web/custom-auth" target="_blank" rel="noopener">Docs</a></td><td>A home-grown login system that cannot do SAML or OIDC</td><td><span class="pill amb">2 to 4 days</span></td><td>Your server checks their login and then issues a Firebase "custom token". Needs a server credential (service account) stored as a secret</td></tr>
+<tr><td><b>F. Replace Firebase Auth entirely</b><br><a href="https://docs.aws.amazon.com/cognito/latest/developerguide/what-is-amazon-cognito.html" target="_blank" rel="noopener">AWS Cognito</a></td><td>Policy forbids Firebase, or the app moves fully to AWS</td><td><span class="pill red">1 to 3 weeks</span></td><td>See the Firebase section. Server check, rules and the data layer all change</td></tr>
+</tbody></table></div>
+<p class="small">Effort figures are my judgment from the code, not measured.</p>
+
+<h3 id="sso-how">How to change the code</h3>
+<p><b>Files involved:</b> <code>src/components/Login.tsx</code> (button or form), <code>src/contexts/AuthContext.tsx</code> (the <code>login</code> function), Firebase console settings, and, for safety, the server's approved-email check.</p>
+
+<details open><summary>Option A: email and password</summary>
+<ol>
+<li>Firebase console → <b>Authentication</b> → <b>Sign-in method</b> → enable <b>Email/Password</b>.</li>
+<li>In <code>AuthContext.tsx</code>, replace the Google <code>login</code> with:
+<pre><code>import { signInWithEmailAndPassword, sendPasswordResetEmail } from 'firebase/auth';
+
+const login = async (email: string, password: string) => {
+  await signInWithEmailAndPassword(auth, email, password);
+};
+const resetPassword = (email: string) => sendPasswordResetEmail(auth, email);</code></pre>
+and update the type of <code>login</code> in <code>AuthContextType</code>.</li>
+<li>In <code>Login.tsx</code>, swap the Google button for two fields (email, password) and a button that calls <code>login(email, password)</code>, plus a "Forgot password" link.</li>
+<li><b>Create accounts yourself</b> (Firebase console → Authentication → Users → Add user) rather than allowing open sign-up, so only your staff exist.</li>
+<li>Important: the server's approved-email check (recommended in the keys board) should require a <i>verified</i> email. Email/password accounts start unverified, so either send a verification email (<code>sendEmailVerification</code>) or base the check on your approved list only.</li>
+</ol></details>
+
+<details><summary>Option D: their own SSO through SAML or OIDC</summary>
+<ol>
+<li>Firebase console → Authentication → <b>Settings</b>/upgrade → switch to <b>Firebase Authentication with Identity Platform</b> (billing required; there is a free allowance, see pricing).</li>
+<li>Sign-in method → <b>Add new provider</b> → <b>SAML</b> or <b>OpenID Connect</b>. Enter what the organisation's IT team gives you (SAML: entity id, SSO URL, certificate; OIDC: issuer, client id and secret). Give Firebase's callback address to them. The provider id looks like <code>saml.myngo</code> or <code>oidc.myngo</code>.</li>
+<li>In <code>AuthContext.tsx</code>:
+<pre><code>import { SAMLAuthProvider, OAuthProvider, signInWithPopup } from 'firebase/auth';
+
+const login = async () => {
+  const provider = new SAMLAuthProvider('saml.myngo');   // or: new OAuthProvider('oidc.myngo')
+  await signInWithPopup(auth, provider);
+};</code></pre></li>
+<li>Change the button label in <code>Login.tsx</code> to the organisation's name.</li>
+<li>Add your web address to Firebase <b>Authorized domains</b>, and have their IT team allow the callback.</li>
+<li>Test with two people: one who is in the approved list and one who is not.</li>
+</ol></details>
+
+<details><summary>Option E: custom login bridge (outline)</summary>
+<ol>
+<li>Add a server route, for example <code>/api/auth/exchange</code>, that checks the user's login against their system.</li>
+<li>If valid, the server (using the Firebase Admin SDK and a service account secret) creates a custom token for that user and returns it.</li>
+<li>The browser calls <code>signInWithCustomToken(auth, token)</code>. From here everything else in the app works unchanged.</li>
+<li>Store the service account key as a server secret, never in the code or browser.</li>
+</ol></details>
+
+<div class="note"><b>Whichever option you choose:</b> add a server-side approved-email (or role) check if you have not yet, and add the sign-in method's callback address to the identity provider. Also replace the client-side role password with a server-checked role, as noted above.</div>
+<p class="refs"><b>Further reading:</b>
+<a href="https://firebase.google.com/docs/auth/web/start" target="_blank" rel="noopener">Firebase Auth for web: getting started</a> ·
+<a href="https://cloud.google.com/identity-platform/pricing" target="_blank" rel="noopener">Identity Platform pricing</a> ·
+<a href="https://firebase.google.com/docs/auth/admin/create-custom-tokens" target="_blank" rel="noopener">Create custom tokens</a></p>
+
+
+</div>
+<footer class="site">Written from the ImpactLens source code (AI Studio export), 2 December 2026. Nothing was run; effort figures are estimates.</footer>
+</body>
+</html>

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Screens and roles | ImpactLens docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site"><div class="in"><a class="brand" href="index.html">ImpactLens docs</a><nav><a href="index.html">Home</a><a href="architecture.html">Architecture</a><a href="ui-workflows.html" class=on>Screens and roles</a><a href="agents.html">Agents</a><a href="data-model.html">Data</a><a href="server-api.html">Server</a><a href="sign-in.html">Sign-in</a><a href="firebase.html">Firebase</a><a href="keys-and-deployment.html">Keys and deployment</a></nav></div></header>
+<div class="wrap" id="top">
+<h1>Screens and roles</h1>
+<p class="lead">What people see and do, and which role can do what.</p>
+<div class="pagetoc"><b>On this page</b><ul><li><a href="#journey">The user journey</a></li><li><a href="#tabs">The tabs</a></li><li><a href="#files">Getting data in (Files in DB)</a></li></ul></div>
+
+<h2 id="journey">The user journey</h2>
+<svg class="dg" viewBox="0 0 920 250" role="img" aria-label="User journey" xmlns="http://www.w3.org/2000/svg"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><polygon points="0,0 10,5 0,10"/></marker></defs><rect class="b " x="15" y="40" width="195" height="76" rx="9"/><text class="t" x="112.5" y="74.5" text-anchor="middle">Sign in</text><text class="ts" x="112.5" y="90.5" text-anchor="middle">Google via Firebase</text><rect class="b " x="243" y="40" width="195" height="76" rx="9"/><text class="t" x="340.5" y="66.5" text-anchor="middle">Choose or create</text><text class="t" x="340.5" y="82.5" text-anchor="middle">a project</text><text class="ts" x="340.5" y="98.5" text-anchor="middle">ProjectSelection</text><rect class="b amb" x="471" y="40" width="195" height="76" rx="9"/><text class="t" x="568.5" y="66.5" text-anchor="middle">Choose a role</text><text class="ts" x="568.5" y="82.5" text-anchor="middle">Pro or Basic</text><text class="ts" x="568.5" y="98.5" text-anchor="middle">(password)</text><rect class="b hl" x="699" y="40" width="195" height="76" rx="9"/><text class="t" x="796.5" y="74.5" text-anchor="middle">Dashboard tabs</text><text class="ts" x="796.5" y="90.5" text-anchor="middle">tabs depend on role</text><path class="a" d="M210 78 L243 78"/><path class="a" d="M438 78 L471 78"/><path class="a" d="M666 78 L699 78"/><rect class="b good" x="690" y="150" width="215" height="62" rx="9"/><text class="t" x="797.5" y="169.5" text-anchor="middle">Pro: all 11 tabs</text><text class="ts" x="797.5" y="185.5" text-anchor="middle">Basic: Welcome, Favourites, History,</text><text class="ts" x="797.5" y="201.5" text-anchor="middle">Saved Queries, Files</text><path class="a" d="M787 116 L787 150"/><text class="ts" x="15" y="190" text-anchor="start">No project is needed for sign-in, but all work is saved inside a project.</text></svg><p class="cap">Figure 8. From sign-in to the working screens.</p>
+<ol>
+<li><b>Sign in</b> with Google (see <a href="sign-in.html">Sign-in</a>).</li>
+<li><b>Choose or create a project.</b> A project holds one set of data files and its saved work. Projects belong to the person who created them.</li>
+<li><b>Choose a role.</b> After picking Pro or Basic the person enters the matching password. After repeated wrong passwords the screen locks for 20 minutes, then 60 minutes. The lock is tracked in the browser only.</li>
+<li><b>Work in the dashboard tabs.</b> Pro users see all tabs; Basic users see only the saved-work tabs.</li>
+</ol>
+<div class="note bad"><b>Note:</b> roles and the lock-out are enforced only in the browser. See <a href="sign-in.html#sso-roles">Sign-in: role gate</a> for the recommended fix.</div>
+
+<h2 id="tabs">The tabs</h2>
+<div class="tablewrap card"><table>
+<thead><tr><th>Tab</th><th>Role</th><th>What it does</th><th>Main agents used</th></tr></thead>
+<tbody><tr><td><b>Welcome</b></td><td><span class="pill grn">Both</span></td><td>Landing page with shortcuts to tabs</td><td class="small">-</td></tr><tr><td><b>Wizard</b></td><td><span class="pill blu">Pro</span></td><td>Ask a question step by step: interpret, plan (you can edit), code, run, check, explain</td><td class="small">interpretQuery, planAnalysis, refinePlan, generateCode, evaluateResult, analyzeError, explainResults, explainFindings, generateSuggestions</td></tr><tr><td><b>Answer Consistency</b></td><td><span class="pill blu">Pro</span></td><td>Ask one question several ways and see if the answers agree</td><td class="small">planConsistencyRuns, analyzeAnswerConsistency and the report agents</td></tr><tr><td><b>Answer Strategically</b></td><td><span class="pill blu">Pro</span></td><td>Break a big question into experiments and write a strategy dossier</td><td class="small">planStrategicSubQuestions, generateForwardPathChoices, synthesizeStrategicDossier and others</td></tr><tr><td><b>Strategist Wizard</b></td><td><span class="pill blu">Pro</span></td><td>Suggest strategy questions from the data and past favourites</td><td class="small">suggestStrategyQuestions, recommendStrategiesFromFavourites, analyzeStrategy, generateInsightsFromFavourites</td></tr><tr><td><b>Fast track</b></td><td><span class="pill blu">Pro</span></td><td>Re-use a saved analysis that matches a new question</td><td class="small">similaritySearch</td></tr><tr><td><b>Saved Queries</b></td><td><span class="pill grn">Both</span></td><td>Re-run a saved query</td><td class="small">similaritySearch</td></tr><tr><td><b>Favourites</b></td><td><span class="pill grn">Both</span></td><td>Shared library of saved analyses; open, edit and re-run them</td><td class="small">generateCode, generateSimilarQuestions, generateEditableFields, evaluateResult</td></tr><tr><td><b>History</b></td><td><span class="pill grn">Both</span></td><td>Your past questions and results for the project</td><td class="small">-</td></tr><tr><td><b>Files in DB</b></td><td><span class="pill grn">Both</span></td><td>Add and manage the project's data and settings files</td><td class="small">-</td></tr><tr><td><b>Agent Settings</b></td><td><span class="pill blu">Pro</span></td><td>Choose which AI model each agent role uses</td><td class="small">-</td></tr></tbody></table></div>
+<p class="small">Pro = "Role 1" (all tabs). Basic = "Role 2" (Welcome, Favourites, History, Saved Queries, Files).</p>
+
+<h2 id="files">Getting data in (Files in DB)</h2>
+<p>Each project uses a small set of files:</p>
+<div class="tablewrap card"><table>
+<thead><tr><th>File</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>*.csv</code> or <code>*.csv.enc</code></td><td>The data to analyse. <code>.enc</code> files are encrypted and decrypted by the server using a secret passphrase</td></tr>
+<tr><td><code>schemadescription.txt</code></td><td>Describes the tables and columns in plain language, helps the AI map questions to columns</td></tr>
+<tr><td><code>few_shot_description.txt</code>, <code>Few_shot_examples.json</code></td><td>Example questions and answers that teach the AI the style you want</td></tr>
+<tr><td><code>classifer_guidelines.txt</code></td><td>Rules for classifying a question (spelling as in the code)</td></tr>
+</tbody></table></div>
+<div class="grid g2">
+<div class="card"><h3>Ways to add files</h3><ul>
+<li>Upload from the computer.</li>
+<li>Paste a GitHub repository address (or a direct file link) and the app downloads the supported files from it. There is a default public repository address pre-filled.</li>
+</ul></div>
+<div class="card"><h3>Where files go</h3><p class="small">Into the browser's own database (IndexedDB), per project and per browser. They are <b>not</b> uploaded to Firestore, so they are not shared between devices or people. Encrypted CSVs are sent to the server only to be decrypted and returned.</p></div>
+</div>
+<p class="small">Related: <a href="data-model.html">Data</a> · <a href="agents.html">Agents</a></p>
+
+</div>
+<footer class="site">Written from the ImpactLens source code (AI Studio export), 2 December 2026. Nothing was run; effort figures are estimates.</footer>
+</body>
+</html>

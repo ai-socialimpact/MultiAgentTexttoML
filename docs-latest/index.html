@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>ImpactLens: documentation | ImpactLens docs</title>
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<header class="site"><div class="in"><a class="brand" href="index.html">ImpactLens docs</a><nav><a href="index.html" class=on>Home</a><a href="architecture.html">Architecture</a><a href="ui-workflows.html">Screens and roles</a><a href="agents.html">Agents</a><a href="data-model.html">Data</a><a href="server-api.html">Server</a><a href="sign-in.html">Sign-in</a><a href="firebase.html">Firebase</a><a href="keys-and-deployment.html">Keys and deployment</a></nav></div></header>
+<div class="wrap" id="top">
+<h1>ImpactLens: documentation</h1>
+<p class="lead">Design and reference documentation for the ImpactLens app.</p>
+
+
+<div class="note ok"><b>New here?</b> Read <a href="architecture.html">Architecture</a> first (5 minutes), then <a href="ui-workflows.html">Screens and roles</a>. Technical readers continue with <a href="agents.html">Agents</a>. Anyone deciding how to publish should read <a href="keys-and-deployment.html">Keys and deployment</a>.</div>
+<div class="hub">
+<a class="tile" href="architecture.html"><h3>Architecture</h3><p>The big picture: browser, server, Firebase and AI providers; tech stack; folder layout.</p><span class="pill grn">overview</span></a>
+<a class="tile" href="ui-workflows.html"><h3>Screens and roles</h3><p>The user journey, every tab, who sees what, and how files get in.</p><span class="pill grn">overview</span></a>
+<a class="tile" href="agents.html"><h3>Agents (design)</h3><p>How the AI agents work: pipeline, model fallback, code execution, consistency and strategy flows, risks.</p><span class="pill blu">detailed design</span></a>
+<a class="tile" href="data-model.html"><h3>Data</h3><p>What is stored where: Firestore, browser storage, server secrets, and the access rules.</p><span class="pill grn">overview</span></a>
+<a class="tile" href="server-api.html"><h3>Server and API</h3><p>The four routes, how each is protected, and the environment settings.</p><span class="pill grn">overview</span></a>
+<a class="tile" href="sign-in.html"><h3>Sign-in</h3><p>How Google sign-in works, the role gate, and how to support other sign-in methods.</p><span class="pill blu">design</span></a>
+<a class="tile" href="firebase.html"><h3>Firebase</h3><p>What Firebase does here, whether it can stay on AWS, and how to port out.</p><span class="pill blu">design</span></a>
+<a class="tile" href="keys-and-deployment.html"><h3>Keys and deployment</h3><p>How API keys are protected, step-by-step publishing on AI Studio and AWS, and the comparison.</p><span class="pill amb">decision aid</span></a>
+</div>
+<div class="card"><h3>What ImpactLens is</h3><p>A multi-agent AI tool for NGOs. Staff upload their data (CSV files), ask questions in everyday language, and a chain of AI agents plans the analysis, writes and runs the code in the browser, checks the result and explains it. Saved questions can be reused by the team.</p></div>
+<div class="card"><h3>Known gaps to be aware of</h3><ul>
+<li><b>Role gate:</b> the Pro/Basic switch is a password check in the browser, not real access control (<a href="sign-in.html#sso-roles">details</a>).</li>
+<li><b>AI call access:</b> the server checks that the user is signed in, but not who they are; an approved-email list is recommended (<a href="keys-and-deployment.html#findings">details</a>).</li>
+<li><b>Data sent to AI providers:</b> prompts can include data samples and results (<a href="agents.html#agents-risks">details</a>).</li>
+<li><b>CSV data lives in each person's browser</b> and is not synced between devices (<a href="data-model.html#where">details</a>).</li>
+</ul></div>
+
+</div>
+<footer class="site">Written from the ImpactLens source code (AI Studio export), 2 December 2026. Nothing was run; effort figures are estimates.</footer>
+</body>
+</html>
